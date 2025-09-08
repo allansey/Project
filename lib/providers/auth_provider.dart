@@ -60,11 +60,60 @@ class AuthProvider with ChangeNotifier {
             data['email'] ??
             Supabase.instance.client.auth.currentUser?.email ??
             '',
+        profileImage: data['profile_image'], // Added profile image
       );
     } catch (e) {
       _error = "Profile fetch failed: $e";
     } finally {
       notifyListeners();
+    }
+  }
+
+  Future<void> updateUserProfileImage(String? imagePath) async {
+    if (_user != null) {
+      try {
+        await Supabase.instance.client
+            .from('profiles')
+            .update({'profile_image': imagePath})
+            .eq('id', _user!.id);
+
+        _user = AppUser(
+          id: _user!.id,
+          name: _user!.name,
+          email: _user!.email,
+          profileImage: imagePath,
+        );
+        notifyListeners();
+      } catch (e) {
+        _error = "Failed to update profile image: $e";
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> updateUserInfo({String? name, String? email}) async {
+    if (_user != null) {
+      try {
+        final updates = <String, dynamic>{};
+        if (name != null) updates['full_name'] = name;
+        if (email != null) updates['email'] = email;
+
+        await Supabase.instance.client
+            .from('profiles')
+            .update(updates)
+            .eq('id', _user!.id);
+
+        _user = AppUser(
+          id: _user!.id,
+          name: name ?? _user!.name,
+          email: email ?? _user!.email,
+          profileImage: _user!.profileImage,
+        );
+        notifyListeners();
+      } catch (e) {
+        _error = "Failed to update user info: $e";
+        notifyListeners();
+      }
     }
   }
 

@@ -35,6 +35,7 @@ dependencies:
   webview_flutter: ^4.4.2
   webview_flutter_android: ^3.4.0
   webview_flutter_wkwebview: ^3.4.0
+  image_picker: ^1.0.4
 
   provider: ^6.0.5
   http: ^1.1.0

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:image_picker/image_picker.dart';
+import 'dart:io';
 import '../providers/auth_provider.dart';
 import '../models/program.dart';
 import '../providers/favourites_provider.dart';
@@ -16,6 +18,90 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _notificationsEnabled = true;
+  File? _profileImage;
+
+  Future<void> _pickImage(ImageSource source) async {
+    final picker = ImagePicker();
+    final pickedFile = await picker.pickImage(source: source);
+
+    if (pickedFile != null) {
+      setState(() {
+        _profileImage = File(pickedFile.path);
+      });
+
+      // Update the user's profile image in the auth provider
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      authProvider.updateUserProfileImage(pickedFile.path);
+    }
+  }
+
+  void _showImagePickerDialog() {
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Text('Choose profile photo'),
+          content: SingleChildScrollView(
+            child: ListBody(
+              children: <Widget>[
+                GestureDetector(
+                  child: const ListTile(
+                    leading: Icon(Icons.camera),
+                    title: Text('Take a photo'),
+                  ),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    _pickImage(ImageSource.camera);
+                  },
+                ),
+                GestureDetector(
+                  child: const ListTile(
+                    leading: Icon(Icons.photo_library),
+                    title: Text('Choose from gallery'),
+                  ),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    _pickImage(ImageSource.gallery);
+                  },
+                ),
+                if (_profileImage != null ||
+                    (Provider.of<AuthProvider>(
+                              context,
+                              listen: false,
+                            ).user?.profileImage !=
+                            null &&
+                        Provider.of<AuthProvider>(
+                          context,
+                          listen: false,
+                        ).user!.profileImage!.isNotEmpty))
+                  GestureDetector(
+                    child: const ListTile(
+                      leading: Icon(Icons.delete, color: Colors.red),
+                      title: Text(
+                        'Remove photo',
+                        style: TextStyle(color: Colors.red),
+                      ),
+                    ),
+                    onTap: () {
+                      setState(() {
+                        _profileImage = null;
+                      });
+                      // Remove the image from the auth provider
+                      final authProvider = Provider.of<AuthProvider>(
+                        context,
+                        listen: false,
+                      );
+                      authProvider.updateUserProfileImage(null);
+                      Navigator.of(context).pop();
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,13 +113,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final favoritesProvider = Provider.of<FavoritesProvider>(context);
     final savedPrograms = favoritesProvider.favorites;
 
-    // Sample user data - in a real app, this would come from your auth provider
+    // Get user data from auth provider
+    final user = authProvider.user;
     final Map<String, dynamic> userData = {
-      'name': authProvider.user?.name ?? 'User Name',
-      'email': authProvider.user?.email ?? 'user@example.com',
-      'phone': '+233 24 123 4567',
-      'profileImage':
-          'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?ixlib=rb-4.0.3&ixid=MnwxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8&auto=format&fit=crop&w=500&q=80',
+      'name': user?.name ?? 'User Name',
+      'email': user?.email ?? 'user@example.com',
+      'phone':
+          '+233 24 123 4567', // You might want to add this to your AppUser model
+      'profileImage': user?.profileImage,
     };
 
     return Scaffold(
@@ -105,11 +192,57 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildProfileHeader(Map<String, dynamic> userData) {
+    final hasProfileImage =
+        _profileImage != null ||
+        (userData['profileImage'] != null &&
+            userData['profileImage']!.isNotEmpty);
+
     return Column(
       children: [
-        CircleAvatar(
-          radius: 50,
-          backgroundImage: NetworkImage(userData['profileImage']),
+        GestureDetector(
+          onTap: _showImagePickerDialog,
+          child: Stack(
+            children: [
+              Container(
+                width: 100,
+                height: 100,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.grey.shade300, width: 2),
+                ),
+                child: ClipOval(
+                  child: _profileImage != null
+                      ? Image.file(_profileImage!, fit: BoxFit.cover)
+                      : (hasProfileImage
+                            ? Image.network(
+                                userData['profileImage'],
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) {
+                                  return _buildPlaceholderIcon();
+                                },
+                              )
+                            : _buildPlaceholderIcon()),
+                ),
+              ),
+              Positioned(
+                bottom: 0,
+                right: 0,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Colors.blue,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                  child: const Icon(
+                    Icons.camera_alt,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 16),
         Text(
@@ -122,6 +255,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
           style: TextStyle(fontSize: 16, color: Colors.grey[600]),
         ),
       ],
+    );
+  }
+
+  Widget _buildPlaceholderIcon() {
+    return Container(
+      color: Colors.grey.shade200,
+      child: const Icon(Icons.person, size: 60, color: Colors.grey),
     );
   }
 
@@ -455,6 +595,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _showEditProfileDialog() {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final user = authProvider.user;
+
+    TextEditingController nameController = TextEditingController(
+      text: user?.name ?? '',
+    );
+    TextEditingController emailController = TextEditingController(
+      text: user?.email ?? '',
+    );
+    TextEditingController phoneController = TextEditingController(
+      text: '+233 24 123 4567',
+    ); // You might want to add phone to your AppUser model
+
     showDialog(
       context: context,
       builder: (context) {
@@ -465,12 +618,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextFormField(
+                  controller: nameController,
                   decoration: const InputDecoration(labelText: 'Full Name'),
                 ),
                 TextFormField(
+                  controller: emailController,
                   decoration: const InputDecoration(labelText: 'Email'),
                 ),
                 TextFormField(
+                  controller: phoneController,
                   decoration: const InputDecoration(labelText: 'Phone'),
                 ),
               ],
@@ -483,7 +639,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             ElevatedButton(
               onPressed: () {
-                // Save changes logic
+                // Update user information
+                authProvider.updateUserInfo(
+                  name: nameController.text,
+                  email: emailController.text,
+                  // You might want to add phone to your AppUser model
+                );
                 Navigator.pop(context);
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Profile updated successfully')),
